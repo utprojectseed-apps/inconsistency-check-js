@@ -264,6 +264,9 @@ class Strikes {
       // F / G: inconsistent answers across the parent sections
       this._evaluateStrikeFG(participant, i);
 
+      // M: said they interacted with a parent, then "did not interact" in 4A/4B
+      this._evaluateStrikeM(participant, i);
+
       // J: sex answered inconsistently across the cycle
       this._evaluateStrikeJ(participant, i, sexBaseline);
 
@@ -479,6 +482,45 @@ class Strikes {
           ? "\n  ⚠ both the mother and the father sections contradict the answer"
           : "")
     );
+  }
+
+  /**
+   * Strike M: said in Section 1 that they interacted with a parent today, then
+   * answered any Section 4 question about that parent as "I did not interact
+   * with my mother/father today" (code 0).
+   *
+   * t{n}mint / t{n}fint are checkboxes (0 = did not interact, 1-6 = how), so
+   * "Yes" means any box other than 0 is ticked. Only that direction is flagged,
+   * as the RAs asked.
+   */
+  _evaluateStrikeM(participant, i) {
+    if (!this._surveyHappened(participant, i)) return;
+
+    const n = i + 1;
+    const columns =
+      participant.data && Array.isArray(participant.data.columns)
+        ? participant.data.columns
+        : [];
+    const details = [];
+    for (const [side, p, label] of [["mother", "m", "4A"], ["father", "f", "4B"]]) {
+      const interacted = columns.some((c) => {
+        const box = c.match(new RegExp(String.raw`^t${n}${p}int___(\d+)$`));
+        return box && box[1] !== "0" && parseInt(participant.getValueForDay(c, i), 10) === 1;
+      });
+      if (!interacted) continue;
+      const pattern = new RegExp(String.raw`^t${n}sc4${p}\d+$`);
+      const questions = columns
+        .filter((c) => pattern.test(c) && String(participant.getValueForDay(c, i)) === "0")
+        .map((c) => c.slice(`t${n}sc4${p}`.length));
+      if (questions.length === 0) continue;
+      details.push(
+        `\n  said they interacted with their ${side} today, but answered ${label}` +
+          ` question${questions.length === 1 ? "" : "s"} ${questions.join(", ")}` +
+          ` as "I did not interact with my ${side} today"`
+      );
+    }
+    if (details.length === 0) return;
+    this.addStrike(i, "M: Parent interaction answered inconsistently" + details.join(""));
   }
 
   /**

@@ -47,6 +47,9 @@ export const SURVEY_FIELDS = [
   "date", "strti", "dowee", "sexo", "mood", "act3h", "act3m", "act3p", "tranm", "tranf",
   ...section("mstr", [1, 2, 3, 4]), ...section("fstr", [1, 2, 3, 4]),
   ...section("mag", ["01", "02", "03", "04"]), ...section("fag", ["01", "02", "03", "04"]),
+  // Strike M: interaction checkboxes and Section 4A/4B
+  ...section("mint___", [0, 1, 2, 3, 4, 5, 6]), ...section("fint___", [0, 1, 2, 3, 4, 5, 6]),
+  ...section("sc4m", [1, 2, 3, 4, 5, 6]), ...section("sc4f", [1, 2, 3, 4, 5, 6]),
   "endti",
 ];
 

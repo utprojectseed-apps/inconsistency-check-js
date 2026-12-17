@@ -15,15 +15,20 @@ function dataDict() {
     tran: "1, Yes | 2, No",
     str: "1, I didn't translate this today | 2, Not stressful | 3, A little stressful | 4, Very stressful",
     ag: "0, I didn't translate today | 1, Strongly disagree | 2, Disagree | 3, Agree | 4, Strongly agree",
+    int: "0, I did not interact today | 1, In person | 2, Video call | 3, Phone call | 4, Text message | 5, Social media | 6, Other",
+    sc4: "0, I did not interact today | 1, Strongly disagree | 2, Disagree | 3, Neutral | 4, Agree | 5, Strongly agree",
   };
   // tranm/tranf, then the stress (mstr, fstr) and agreement (mag, fag) sections
   const choiceSet = (field) =>
-    field.startsWith("tran") ? "tran" : /str\d/.test(field) ? "str" : /ag\d/.test(field) ? "ag" : field;
+    field.startsWith("tran") ? "tran" : /str\d/.test(field) ? "str" : /ag\d/.test(field) ? "ag"
+      : field.endsWith("int") ? "int" : field.startsWith("sc4") ? "sc4" : field;
+  // a checkbox has one dictionary row, and an export column per box
+  const fields = [...new Set(SURVEY_FIELDS.map((f) => f.split("___")[0]))];
   const columns = ["Variable / Field Name", "Field Label", "Choices, Calculations, OR Slider Labels",
     "Branching Logic (Show field only if...)", "Field Annotation"];
   const rows = [];
   for (let n = 1; n <= 14; ++n) {
-    for (const field of SURVEY_FIELDS) {
+    for (const field of fields) {
       rows.push({
         "Variable / Field Name": `t${n}${field}`,
         "Field Label": `${field}/${field}`,
@@ -39,6 +44,7 @@ const dateOf = (n) => `2026-09-${String(6 + n).padStart(2, "0")}`;
 const answers = (prefix, codes, values) =>
   Object.fromEntries(codes.map((code, i) => [`${prefix}${code}`, values[i]]));
 const AG = ["01", "02", "03", "04"];
+const SC4 = [1, 2, 3, 4, 5, 6];
 
 // A survey taken properly: submitted 21:30 after 10 minutes, the right
 // weekday, lights off at 10:30 PM the night before, and no translating for
@@ -49,6 +55,8 @@ const taken = (n, overrides = {}) => ({
   tranm: 2, tranf: 2,
   ...answers("mstr", [1, 2, 3, 4], [1, 1, 1, 1]), ...answers("fstr", [1, 2, 3, 4], [1, 1, 1, 1]),
   ...answers("mag", AG, [0, 0, 0, 0]), ...answers("fag", AG, [0, 0, 0, 0]),
+  // saw both parents in person, and agreed with every Section 4 statement
+  "mint___1": 1, "fint___1": 1, ...answers("sc4m", SC4, SC4.map(() => 4)), ...answers("sc4f", SC4, SC4.map(() => 4)),
   ...overrides,
 });
 
@@ -91,6 +99,12 @@ const clockDays = {
   6: taken(6, {
     tranm: 1, ...answers("mstr", [1, 2, 3, 4], [2, 3, 1, 4]), ...answers("mag", AG, [1, 2, 3, 4]),
   }),
+  // saw mother by text, then two 4A answers say they did not; father fine
+  7: taken(7, { "mint___1": 0, "mint___4": 1, ...answers("sc4m", [1, 3], [0, 0]) }),
+  // did not see father at all, so "did not interact" in 4B is consistent
+  8: taken(8, { "fint___1": 0, "fint___0": 1, ...answers("sc4f", SC4, SC4.map(() => 0)) }),
+  // saw both, and one "did not interact" answer for each
+  9: taken(9, { sc4m6: 0, sc4f2: 0 }),
 };
 
 class StudySurvey extends Survey {}
@@ -125,8 +139,8 @@ describe("SurveyParticipant", () => {
 
   it("A: measures how much of each day was answered", () => {
     const pct = participant.getPercentComplete();
-    // 24 questions count; the lights-off answers are optional
-    expect([pct[0], pct[2], pct[4], pct[5]]).toEqual([1, 23 / 24, 0, 3 / 24]);
+    // 38 questions count; the lights-off answers are optional
+    expect([pct[0], pct[2], pct[4], pct[5]]).toEqual([1, 37 / 38, 0, 3 / 38]);
     expect(letters(5)).toContain("A");
     expect(letters(6)).toContain("A");
     expect(letters(3)).not.toContain("A");
@@ -179,6 +193,15 @@ describe("SurveyParticipant", () => {
       "F: Inconsistent answers for sections 1A" +
         "\n  said they translated for their mother today, but answered 1 of 8 questions in sections 1A as not translating",
     ]);
+  });
+
+  it("M: flags saying they interacted with a parent, then 'did not interact' in Section 4", () => {
+    expect(strikes(7, clocks)).toEqual([
+      "M: Parent interaction answered inconsistently" +
+        '\n  said they interacted with their mother today, but answered 4A questions 1, 3 as "I did not interact with my mother today"',
+    ]);
+    expect(strikes(8, clocks)).toEqual([]);
+    expect(strikes(9, clocks)).toEqual([expect.stringMatching(/^M: .*mother.*4A question 6 .*\n.*father.*4B question 2 /s)]);
   });
 
   it("K: flags lights off 2+ hours after the survey, using the next day's answer", () => {
